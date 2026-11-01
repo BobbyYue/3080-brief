@@ -146,6 +146,8 @@ Missing Feishu dependencies block only that output path. The skill shows the sou
 
 ## Development verification
 
+Version 0.18.0 adds [scan-reading checks](skills/3080-brief/references/scan-reading.md) across the takeaway, main visual and question table: key answers retain their decisive conditions, with enough explanation in the body. The check uses the existing review and visual inspection; regenerate affected `reader_value` records using version 6. It also expands defensive-expression candidate detection. Reviewer roles, review rounds, coverage requirements and the published example remain unchanged.
+
 Version 0.17.0 adds [defensive-expression checks](skills/3080-brief/references/defensive-expression.md) across the takeaway, visual labels, table and body. Existing review counts confirmed unnecessary caveats, preserves decision-changing limits, and requires current context-review version 4 before checked completion. Reviewer roles, review rounds and the published example are unchanged.
 
 Version 0.16.0 strengthens the [checked output path](skills/3080-brief/references/host-integration.md): verify the actual evidence files and the caller's current task before returning checked content. It also keeps writing instructions out of the reader-facing document through the existing contextual review. Applications still need to connect this path explicitly; no application is deployed by installing the Skill. The new calibration utility reports errors and missing runs rather than certifying writing quality. See the [changelog](CHANGELOG.md).

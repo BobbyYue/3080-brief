@@ -1,5 +1,5 @@
 {
-  "version": 39,
+  "version": 40,
   "managed_execution": {
     "policy": "config/execution-policy.json",
     "controller": "scripts/writing_execution.py",
@@ -510,6 +510,7 @@
     "stop_on_missing_external_input": true
   },
   "defensive_expression": {
+    "candidate_scope": "Chinese lexical signals and paired corrections; full cues prefer nested prefixes; hits require contextual review, not automatic rejection",
     "script": "scripts/defensive_expression.py",
     "required_in": "context_review",
     "version": 1

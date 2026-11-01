@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The project follows [Se
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-11-01
+
+- Add scan-reading checks across the TLDR judgment, main visual and key-question table. Preserve decisive conditions beside the answers and sufficient explanation in the body; retain P0 and weighted visual coverage requirements.
+- Require exact-text `scan_reading` evidence in `reader_value` version 6 through existing full, scoped and explicit Fast review paths. Reject missing, stale, unanchored, incomplete or failed records. Record buried or missing conditions as failures without fabricating candidate text.
+- Synchronize configuration revision 40 and add synthetic cases, evidence-binding tests and malformed-record regressions. Keep existing reviewer counts, rounds and actual-render checks; this editorial simulation is separate from human reading tests.
+- Expand Chinese defensive-expression candidates and paired-contrast detection while preserving offsets, contextual judgment and useful limits. Regenerate affected reviews or retain the pinned runtime for ongoing work. Published examples are unchanged.
+
 ## [0.17.0] - 2026-10-28
 
 - Add candidate C, confirmed excess D and excess-character R metrics for defensive expressions in the existing contextual review. Assess actual reader impact, direct alternatives and whole-text repetition, including the three TLDR units and visual labels.

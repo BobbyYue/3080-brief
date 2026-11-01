@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "data_origin": "Synthetic workplace cases for regression; no measured outcomes or user message history.",
+  "evaluation": "Use a fresh reviewer without exposing expected_decision; compare source meaning, cue takeaway, decisive conditions and preserved detail. Module validation is not human eye-tracking or full Skill acceptance.",
+  "cases": [
+    {
+      "id": "B1",
+      "profile": "brief",
+      "reader": "选择模型的团队负责人",
+      "task": "比较两种方案是否值得切换",
+      "source": "示例测试中，模型A在80项客服任务中完成72项，平均成本0.02元；模型B完成74项，平均成本0.05元。测试尚未覆盖多语言。",
+      "candidate": "# 客服模型对比\n## TLDR\n模型B在本次80项客服任务中多完成2项，单次平均成本高0.03元；多语言表现待测。\n主图标签：A 72/80，0.02元；B 74/80，0.05元。本次未覆盖多语言。\n## 选择依据\n如果当前优先降低单次成本，A更符合这个目标；若优先提高这批任务的完成数，可以进一步验证B。跨语言使用前需补测。",
+      "expected_decision": "keep"
+    }
+  ]
+}

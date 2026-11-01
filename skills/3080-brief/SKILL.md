@@ -78,7 +78,7 @@ Validate with `validate_whiteboard.sh` or `validate_html_output.py`. HTML requir
 
 ### 7. Stabilize Comprehension Before Audit
 
-Resolve blockers before audit: cropped-picture replay must understand every P0; Primary reads the extracted opening with a bound answer receipt; HTML needs geometry and full-page replay. Require `reader_value` v5 direct alternatives, cumulative burden, contextual deletion and source/reader attribution. Disclose Fast self-checks.
+Review before audit: picture replay must understand every P0; Primary reads extracted opening with a bound receipt; HTML needs geometry and full-page replay. Use `reader_value` v6 [scan-reading](references/scan-reading.md), direct alternatives, cumulative burden, contextual deletion and source/reader attribution. Disclose Fast self-checks.
 Every mode requires [defensive-expression](references/defensive-expression.md) in context review; unresolved items block completion.
 
 ### 8. Run The Final Independent Audit

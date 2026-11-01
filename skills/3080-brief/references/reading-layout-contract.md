@@ -29,6 +29,15 @@ Do not add a body section that is absent from the plan. Do not use the plan to a
 
 ## Runtime Gate
 
+Before prose, map first-pass answers and decisive conditions to the existing
+opening/body plan. During each unit, read its heading, lead and emphasized
+content together. Follow [scan-reading.md](scan-reading.md): the existing
+Reader expression review requires text-bound `scan_reading` evidence for the
+TLDR, picture labels and question table, with a path to full explanations.
+Visual review confirms actual salience and qualifier readability. The same
+validator applies to standard, Fast and scoped delivery; no extra reviewer or
+round is added. Existing blind replay, coverage and body-completeness gates stay.
+
 `scripts/validate_brief.py` calls the shared document validator before any renderer runs. It rejects a missing or stale `reading_path`, an incomplete section map, an unknown density, evidence before takeaway, and consecutive dense evidence without explanation. Existing rendered review verifies proximity and grouping; this adds no new review pass.
 
 Failure is blocking. A renderer, output-format override, fast mode, or visual review cannot waive this contract. Fix the plan or document, rerun `validate_brief.py`, then rerun the target-format validator.
