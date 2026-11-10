@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The project follows [Se
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-11-10
+
+- Require context-review version 5 judgments for answer delivery, selection and ending across the existing brief review, including explicit Fast mode.
+- Keep supported conclusions and decisive conditions together. Reject unresolved empty answers or padded content even when lexical checks find no candidates; retain useful explanation and genuine unknowns.
+- Add paired synthetic cases and regression tests through actual aggregation. Synchronize configuration revision 41; preserve source checks, coverage requirements, reviewer counts and published examples.
+
 ## [0.18.0] - 2026-11-01
 
 - Add scan-reading checks across the TLDR judgment, main visual and key-question table. Preserve decisive conditions beside the answers and sufficient explanation in the body; retain P0 and weighted visual coverage requirements.

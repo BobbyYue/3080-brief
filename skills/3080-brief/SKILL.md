@@ -7,8 +7,6 @@ description: Create a new source-grounded decision brief in Feishu/Lark, Word/do
 
 **30-second judgment, 80% in one picture**
 
-Create a new brief in the source format by default; keep the source unchanged.
-
 ## Output Contract
 
 Open with `TLDR`, containing exactly three core units:
@@ -29,8 +27,8 @@ When goals conflict, apply: source truth → explicit user requirements → read
 - Exclude source appendix / 附录 / Appendix content unless the user explicitly includes it.
 - Source-back every number, conclusion, risk, and recommendation. Preserve material denominator, period, sample, scope, significance, confidence, and metric definition. Mark unsupported gaps `原文未提供` / `not provided in the source` or `推断` / `inference`.
 - Rebuild the narrative around what readers must understand, trust, decide, or do. Do not compress the source mechanically or impose a fixed body order; put decision implication before implementation detail unless implementers are the explicit audience.
-- Every rendered brief must carry the mandatory `reading_path` contract in [reading-layout-contract.md](references/reading-layout-contract.md). Lock the body plan before prose; map visible answers, section questions and density. Full body is the default. Shared validation and existing Reader/Source judgments enforce completeness across formats, Fast and scoped delivery, without length quotas.
-- For each value-bearing title, heading, and lead, identify the specific object and supported fact, question, change, condition, tradeoff, or impact. Express the reader's key relationship with the fewest necessary words, preserving decisive qualifiers nearby; record it in the existing object-action/result map without inventing an outcome or forcing a contrast.
+- Every rendered brief must carry the mandatory `reading_path` contract in [reading-layout-contract.md](references/reading-layout-contract.md): lock visible answers, section questions and density before prose. Full body is the default; validation and Reader/Source judgments enforce completeness across formats, Fast and scoped delivery, without length quotas.
+- Titles, headings and leads name the object and supported fact, question, change, condition, tradeoff, or impact. Keep decisive qualifiers nearby; record it in the existing object-action/result map without inventing outcomes or forcing contrast.
 - Keep prompts, internal process/method language, style names, tool notes, and placeholders out of the artifact. Machine restrictions and semantic colors live in [config/3080-brief.json](config/3080-brief.json).
 - Implement user writing requirements; do not repeat or paraphrase them as claims, headings, captions, or visual labels. Use the existing [context review](references/context-value.md#instructioncontent-boundary) for instruction echoes; preserve necessary methods, evidence limits, and explicitly requested reader-facing content, including the named TLDR format.
 - Keep generated time, owner, version, location, permissions, and sharing defaults unless requested or operationally required.
@@ -38,7 +36,7 @@ When goals conflict, apply: source truth → explicit user requirements → read
 
 ## Conditional Routing
 
-Read references only when their condition is true.
+Read references as needed.
 
 | Need | Read / run |
 | --- | --- |
@@ -61,7 +59,7 @@ Use `standard` by default. `fast` requires explicit user choice: retain source, 
 1. **Route**: determine source/output type, language override, scope, constraints, and artifact lanes. For multiple briefs, follow the efficiency contract. For Feishu, check dependencies before fetch/write; installation or authentication needs separate approval.
 2. **Ground**: inspect material non-appendix evidence before prose. Build `source_inventory.md`, untranslated `source_non_appendix.md`, P0/P1 excerpts and `claim_ledger.json`, retaining language, exclusions, sufficiency, identity, evidence ceilings, protected relations, data, risks/actions and omissions. Lock all P0 answers; reopen sources only for gaps/disputes. Initialize a `functional` run per [writing-lifecycle.md](references/writing-lifecycle.md).
 3. **Clarify**: before drafting, ask up to three blocking questions only when ambiguity can change the main conclusion, metric meaning/scope, risk boundary, audience, next action, language, or protected relation. For non-blocking gaps, use explicit missing-source/inference labels. Shorten thin-source output instead of making it appear rich.
-4. **Draft**: create `brief.json` per [brief.schema.json](references/brief.schema.json); create its mandatory `reading_path`: one reader decision, one question and density per section. Lock `expression_plan` with required answers. Use a source-shaped Pyramid opening and judgment headings. Each unit checkpoint needs text-bound `expression_review`: compare direct alternatives and repeated framing, preserving necessary negatives and TLDR units.
+4. **Draft**: create `brief.json` per [brief.schema.json](references/brief.schema.json); create its mandatory `reading_path`: one reader decision, one question and density per section. Lock required answers in `expression_plan`. Use a source-shaped Pyramid opening and judgment headings. At each unit, bind `expression_review` to text; compare direct alternatives and repeated framing, preserving necessary negatives and TLDR units. Give supported answers with decisive conditions and explanations.
 5. **Visualize**: map `visual_spec.json` blocks to claims before drawing. Choose one content-fit relationship and allowed theme, without a silent default. Meet weighted coverage and retain every P0. Use quantitative encoding when three or more quantitative claims exist or numbers determine the conclusion; disclose unreliable extraction. Keep semantic colors consistent. Generated images are private-safe inspiration, never final evidence. HTML needs reviewed `html_design.json` and an auditable native-SVG fallback.
 6. **Gate and readiness**: create authorized native previews, measure the whole candidate and disposition signals in-run; inspect actual layout. Run checks before review:
 
@@ -79,7 +77,7 @@ Validate with `validate_whiteboard.sh` or `validate_html_output.py`. HTML requir
 ### 7. Stabilize Comprehension Before Audit
 
 Review before audit: picture replay must understand every P0; Primary reads extracted opening with a bound receipt; HTML needs geometry and full-page replay. Use `reader_value` v6 [scan-reading](references/scan-reading.md), direct alternatives, cumulative burden, contextual deletion and source/reader attribution. Disclose Fast self-checks.
-Every mode requires [defensive-expression](references/defensive-expression.md) in context review; unresolved items block completion.
+Every mode requires [defensive-expression](references/defensive-expression.md) and [context v5](references/context-value.md#answer-selection-and-ending): bind answer, selection and ending judgments to the brief/visual. Missing, pending or revise blocks completion, even with zero phrase issues. Keep review narration private.
 
 ### 8. Run The Final Independent Audit
 

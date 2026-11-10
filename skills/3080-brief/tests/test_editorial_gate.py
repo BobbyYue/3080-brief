@@ -75,6 +75,15 @@ class EditorialGateTests(unittest.TestCase):
         self.reviews[0].write_text(json.dumps(payload))
         self.assertEqual(self.aggregate().returncode, 1)
 
+    def test_answer_selection_ending_failures_block_real_aggregate(self):
+        original = self.reviews[0].read_text()
+        for key in ('answer', 'selection', 'ending'):
+            payload = json.loads(original)
+            payload['reader_value']['checks']['selection']['context_review']['whole_text_scan'][key].update(
+                status='revise', reason='SYNTHETIC missing scoped answer or excess burden', repair='Repair this supplied surface.')
+            self.reviews[0].write_text(json.dumps(payload))
+            self.assertEqual(self.aggregate().returncode, 1)
+
     def test_unresolved_visual_does_not_pass(self):
         payload = json.loads(self.reviews[2].read_text())
         payload["reader_value"]["checks"]["presentation"].update(status="fail", action="revise")
