@@ -21,7 +21,7 @@ Title the new artifact `3080 Brief｜原文标题`, with a compact source link n
 
 Priority when goals conflict: `source truth → explicit user requirements → reader comprehension → 30-second judgment → one-picture 80% understanding → visual polish`.
 
-- **Preserve source**: Always create a new artifact; never edit, overwrite, comment on, move, or change permissions on the source.
+- **Preserve source**: Create a new output. Never edit, overwrite, comment on, move, or change permissions on the source.
 - **Format & language**: Match output type to input type unless overridden (Feishu → new Feishu doc; docx → new `.docx`; Markdown → new Markdown; HTML → new self-contained HTML). Use the source's primary language across title, TLDR, table, body, and visual unless explicitly overridden.
 - **Evidence & exclusions**: Exclude appendix / 附录 unless explicitly included. Source-back every number, conclusion, risk, and recommendation with denominators, periods, samples, and scopes; mark gaps `原文未提供` / `not provided in the source` or `推断` / `inference`.
 - **Reader-first narrative**: Put decision implications before implementation details (unless implementers are the audience); never compress mechanically. Every rendered brief must carry the mandatory `reading_path` contract in [reading-layout-contract.md](references/reading-layout-contract.md): lock visible answers, section questions, and density before prose.
