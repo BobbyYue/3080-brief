@@ -6,6 +6,8 @@ from pathlib import Path
 import reader_value
 import source_attribution
 import body_completion
+from review_evidence import Diagnostic, below
+import visual_anchors
 
 AXES = {"reader": ("expression", "selection", "unit_roles"),
         "source": ("meaning",), "visual": ("presentation",)}
@@ -32,6 +34,9 @@ def inputs(args, binding):
     snapshot = getattr(args, "body_visible_text", "")
     if snapshot:
         bundle["body_visible_text"] = body_completion.visible_ref(snapshot, artifact or args.draft or args.body)
+    visual = visual_anchors.register(artifact, args.whiteboard_preview)
+    if visual:
+        bundle["visual_anchors"] = visual
     return bundle
 
 
@@ -46,7 +51,7 @@ def expression_text(bundle, candidate=None):
         if snapshot.get("candidate_sha256") != candidate["sha256"]:
             raise ValueError("direct expression visible snapshot belongs to another candidate")
         return body_completion.read_ref(snapshot)
-    return body_completion.candidate_text(candidate["path"])
+    return body_completion.candidate_text(candidate["path"], block_lines=True)
 
 
 def validate(review, bundle):
@@ -54,17 +59,29 @@ def validate(review, bundle):
     role = review.get("reviewer_role")
     if role not in AXES:
         return ["unknown editorial reviewer role"]
-    errors.extend(body_completion.review_errors(review, bundle))
+    errors.extend(below("/body_completion", body_completion.review_errors(review, bundle)))
     if review.get("verdict") != "PASS":
-        errors.append(f"{role} review did not pass")
+        errors.append(Diagnostic(f"{role} review did not pass", "/verdict", review.get("verdict") == "FAIL"))
     checks = review.get("checks")
-    if not isinstance(checks, list) or not checks or any(
-            not isinstance(c, dict) or c.get("result") != "PASS" or not reader_value.substantive(c.get("reason"))
-            for c in checks):
-        errors.append(f"{role} required checks are absent, failed or unexplained")
-    for field in ("blocking_issues", "unsupported_claims", "missing_coverage"):
-        if review.get(field) != []:
-            errors.append(f"{role} has unresolved or missing {field}")
+    if not isinstance(checks, list) or not checks:
+        errors.append(Diagnostic(f"{role} required checks are absent", "/checks"))
+    else:
+        for i,c in enumerate(checks):
+            p=f"/checks/{i}"
+            if not isinstance(c,dict):
+                errors.append(Diagnostic("expected a check object",p)); continue
+            for key in ("name","reason"):
+                if not reader_value.substantive(c.get(key)):
+                    errors.append(Diagnostic(f"{role} check requires substantive {key}",p+"/"+key))
+            if c.get("result") != "PASS":
+                errors.append(Diagnostic(f"{role} check failed: {c.get('reason','')}",p+"/result", c.get("result") == "FAIL"))
+    for field in ("blocking_issues", "unsupported_claims", "missing_coverage", "required_fixes"):
+        entries=review.get(field)
+        if not isinstance(entries,list):
+            errors.append(Diagnostic(f"{role} missing {field}", "/"+field)); continue
+        for i, entry in enumerate(entries):
+            errors.append(Diagnostic(str(entry) if reader_value.substantive(entry) else "expected a concrete issue or fix",
+                                     f"/{field}/{i}", reader_value.substantive(entry)))
     if bundle.get("version") != 1 or bundle.get("artifact_binding") != review.get("artifact_set_id"):
         errors.append("editorial inputs belong to another artifact set")
     content = {}
@@ -82,10 +99,14 @@ def validate(review, bundle):
             content[group] = entries
         text = "\n".join(reader_value.read_text(e["path"]) for e in content["text"])
         source = "\n".join(reader_value.read_text(e["path"]) for e in content["source"])
-        errors.extend(reader_value.validate(review.get("reader_value"), AXES[role],
+        visual = bundle.get("visual_anchors")
+        if visual and (not artifact or visual["preview"] not in content["renders"] or
+                visual != visual_anchors.register(artifact["path"], visual["preview"]["path"])):
+            return errors + ["registered visual evidence changed"]
+        errors.extend(below("/reader_value",reader_value.validate(review.get("reader_value"), AXES[role],
             bundle["artifact_binding"], text, source=source,
             renders=[e["path"] for e in content["renders"]],
-            expression_text=expression_text(bundle) if "expression" in AXES[role] else None))
+            expression_text=expression_text(bundle) if "expression" in AXES[role] else None, visual=visual)))
     except (OSError, ValueError, KeyError, TypeError) as exc:
         errors.append(f"invalid editorial evidence: {exc}")
     return errors

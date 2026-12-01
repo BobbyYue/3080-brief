@@ -64,6 +64,28 @@ Actual repeated labels across the takeaway, visual and body remain in scope.
 
 ## Synthetic Examples
 
+### 段内重复设限
+
+作者完成一个单元时、Reader 独立读终稿时，都在既有的 `whole_text` 里读完整段，包括没有词表命中的段落。
+先问每处在限制哪个对象、哪种推断、哪个时段或行动。若要删，从原文圈出最小可独立删除的半句，再指出同段留下的哪句已经说清同一界限。
+接起来读：结论、依据和适用条件还在吗？同一意思只提一组返修；作者修改原文后，用新文本重做受影响的记录。
+若各有作用，逐处引用并写明删去会损失什么。暂难判断时说清缺的语境，不能通过，也不能假设有可删字数。
+
+用既有 `whole_text.reading_effect` 写实际观察；`limit_paragraphs` 预列同段多处信号，评审主动补录无提示的重复。
+每条定位到当前可见文字的 `start` 和 `paragraph`，段内按意思填 `groups`：
+`decision=keep` 时，`kept` 逐处给出原文 `quote` 和独特作用 `role`，`cuts=[]`；
+`decision=revise` 时，`kept` 只引一处仍保留的边界，`cuts` 引可删半句，每组 `reason` 解释删后效果。
+相同引文在本段出现多次时用 `at` 区分位置（段内从零起的字符偏移）。多个提示指向同一处时不要求每个词单独建项。
+作者检查和 Reader 均可补项；开头、图和问题表是独立入口，不得用另一入口的条件为本处删句举证。
+脚本核对原文、位置、定位覆盖和未决状态，不评定语义或按数目扣分。
+
+| 合成段落或场景 | 处理 |
+| --- | --- |
+| 本次核验仅限夜班记录，白班另行抽取；本轮覆盖的时段是夜班。 | 留“本次核验仅限夜班记录”；删“；本轮覆盖的时段是夜班”。“白班另行抽取”是后续动作，要留。 |
+| 抽检的是纸质凭证，所取材料全是纸本。 | 两处都可能没有信号。若上下文说的是同一批材料，删“，所取材料全是纸本”；留“抽检的是纸质凭证”。 |
+| 未发现账实差异，不能确认月底余额。 | 前者是抽检结果，后者限制可确认的时间对象。分别保留，不因两个否定而返修。 |
+| 开头和图注都写“仅限夜班记录”，问题表单列时也要交代分母。 | 分开使用时，每处都应能解释自己的结果；跨入口重现不是段内重复。 |
+
 The following invented cases illustrate choices, not fixed replacements.
 
 | Original | Candidate or decision | Meaning to protect |
@@ -77,7 +99,9 @@ The following invented cases illustrate choices, not fixed replacements.
 
 ## Upgrade And Verification
 
-Reader-value records are version 5. Old records without direct comparisons and
+Skill v43 uses direct-expression v2 inside reader-value v6. Regenerate old
+comparison records on the bound text; do not backfill empty paragraph reviews.
+Old records without direct comparisons and
 old functional plans/units without expression evidence need regeneration, not
 automatic PASS backfill. Ongoing runs retain their original engine evidence;
 an engine change blocks silent resume. Keep failed records and cumulative retry

@@ -309,3 +309,20 @@ Do not present a generated doc as final until either:
 Fast output follows the explicit exception above. Standard and Strict require
 the complete initial audit or a valid scoped receipt; a changed package hash
 alone does not invalidate unrelated evidence.
+# Managed Field Repair (v42)
+
+Record negative judgments against the exact candidate. Give the author the
+reviewer's actual location, reason, evidence and smallest fix. Route malformed
+quotes, bindings or missing fields separately: at most one same-context patch
+of the identified fields, preserving genuine findings and all valid answers.
+Unlocalizable faults block; never guess a quote, synthesize a PASS, overwrite
+the record or substitute another reviewer. Recheck the complete native record.
+After a substantive failure, revise the affected artifact, retain its previous
+bytes, remeasure and follow scoped revalidation. No publication is authorized.
+
+For Markdown with a flat, local embedded SVG, packets may register exact SVG text
+elements with the candidate, SVG and rendered picture hashes. A reviewer may
+anchor a visual-only label to an observed registered element. Do not use
+filenames, approximate strings, private spec fields or alt text as a substitute.
+Unsupported visual formats can still be inspected normally using the original
+quote and render-evidence route.

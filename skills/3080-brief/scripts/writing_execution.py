@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import shlex
 import signal
 import sqlite3
 import subprocess
@@ -74,7 +75,8 @@ def default_registry():
 
 
 def components():
-    return {name: ref(ROOT / 'scripts' / name) for name in ('writing_host.py', 'writing_host.js', 'review_wire.py')}
+    return {name: ref(ROOT / 'scripts' / name) for name in
+            ('writing_host.py', 'writing_host.js', 'review_wire.py', 'review_form.py', 'review_repair.py', 'native_review_transport.py')}
 
 
 def measurement_signature(state, value, geometry=None):
@@ -300,59 +302,30 @@ def validate_return(body, role):
         need((body['verdict'] == 'fail') == bool(body['issues']), 'Literary verdict and unresolved issues conflict')
 
 
-def validate_native_return(run, body, role, packet_path):
-    """Reuse native structural/anchor validators before caching a return."""
-    skill = policy()['skill']
-    errors = []
-    if skill == 'reader-seat':
-        import reader_review
-        packet = load(packet_path)
-        manifest = {key: packet[key] for key in ('contract_id', 'batch_id', 'round')}
-        errors = reader_review.validate_result(body, manifest, packet)
-        if role == 'no-context':
-            responses = body.get('answer_responses')
-            need(isinstance(responses, list) and len(responses) == 1 and isinstance(responses[0], dict), 'Blind answer response shape is incomplete')
-            need({'surface_id', 'surface_sha256', 'reader_id', 'findings', 'remaining_questions'} <= set(responses[0]), 'Blind answer fields are missing')
-        if role == 'source-reliability':
-            evaluation = body.get('answer_evaluation')
-            need(isinstance(evaluation, dict) and {'manifest_sha256', 'response_sha256', 'reviewer_id', 'plan_source_coverage',
-                'source_coverage_evidence', 'source_fidelity', 'answers', 'questions'} <= set(evaluation), 'Source answer evaluation is incomplete')
-            if packet.get('depth_requirement'):
-                depth = evaluation.get('depth_fit')
-                need(isinstance(depth, dict) and {'mode', 'status', 'reason', 'source_quote', 'reader_quote'} <= set(depth),
-                     'Source depth evaluation is incomplete')
-    elif skill == 'writer-pen':
-        import writing_lifecycle
-        import source_attribution
-        with writing_lifecycle.session(run) as state:
-            text = state['candidates'][-1]['text']
-            source = '\n'.join(writing_lifecycle.text(s['path']) for s in state['sources'])
-        need(all(isinstance(e, dict) and isinstance(e.get('quote'), str) and e['quote'] in text
-                 and e['quote'].strip() and isinstance(e.get('reason'), str) and e['reason'].strip()
-                 for e in body['evidence']), 'Literary evidence does not identify the current text')
-        if role == 'professional':
-            import context_value
-            errors = context_value.validate(body.get('context_review'), text, 'literary')
-            errors.extend(source_attribution.validate(body.get('source_attribution'), text, source, 'source', 'literary'))
-        else:
-            errors = source_attribution.validate(body.get('attribution_replay'), text, profile='literary')
-        need(not errors or body.get('verdict') == 'fail', 'Literary verdict conflicts with unresolved review findings')
-    elif skill == '3080-brief':
-        # Genuine native packets carry the mandatory editorial contract. Small
-        # synthetic transport probes cannot use this exception as native acceptance.
-        if 'Mandatory Editorial Evidence' in Path(packet_path).read_text(encoding='utf-8'):
-            import editorial_gate
-            native_packet = ref(packet_path)
-            with task(run) as state:
-                owners = [s['owner']['path'] for s in state.get('packet_sets', []) if s['packets'].get(role) == native_packet]
-            need(owners, 'Native editorial packet owner is missing')
-            errors = editorial_gate.validate(body, load(owners[-1]))
-    # A valid negative judgment is not a transport error. Missing fields,
-    # wrong bindings or absent quoted evidence remain retryable technical errors.
-    semantic = ('body completion unresolved ', 'source_attribution unresolved', 'context_value unresolved content selection', 'defensive_expression unresolved', 'direct_expression unresolved reader effort', 'retains an unresolved reader problem', 'missing or unresolved; no extra style-only review round',
-                ' review did not pass', ' required checks are absent, failed or unexplained', ' has unresolved or missing ')
-    structural = [error for error in errors if not any(value in error for value in semantic)]
-    need(not structural, 'Native return has malformed fields or invalid evidence; retry the technical return')
+def validate_native_return(run, body, role, packet_path, dependencies=None):
+    """Collect findings without granting semantic failures structural waivers."""
+    import native_review_transport
+    import review_repair
+    owner = None
+    if policy()['skill'] == '3080-brief' or (Path(run) / 'lifecycle.json').is_file():
+        with task(run) as state:
+            registered = [s['owner'] for s in state.get('packet_sets', [])
+                          if s['packets'].get(role) == ref(packet_path)]
+        need(registered and ref(registered[-1]['path']) == registered[-1], 'Native packet owner missing or changed')
+        owner = registered[-1]['path']
+    diagnosis = native_review_transport.diagnose(body, str(packet_path), owner, dependencies or {})
+    structural, findings = diagnosis['structural'], diagnosis['findings']
+    need(isinstance(structural, list) and isinstance(findings, list) and
+         all(isinstance(e, dict) and isinstance(e.get('message'), str) and e['message'] and
+             'path' in e and (e['path'] is None or isinstance(e['path'], str)) for e in structural),
+         'Invalid native diagnostic contract')
+    verdict = body.get('status') if policy()['skill'] == 'reader-seat' else body.get('verdict')
+    if findings and verdict in {'pass', 'PASS'}:
+        structural = [*structural, {'path': None, 'message': 'A passing verdict conflicts with unresolved findings'}]
+    if structural:
+        raise review_repair.InvalidReturn(structural, findings)
+    validate_return(body, role)
+    return findings
 
 
 def _invoke(prompt, directory, timeout):
@@ -406,8 +379,10 @@ def _stamp_identity(body, context, role, packet, dependencies=None, native_conte
         body['reviewer'] = {'agent_id': agent_id, 'session_id': context,
                             'context_isolation': 'fresh-subagent', 'parent_context_received': False,
                             'invocation_mode': 'parallel-batch'}
-        for response in body.get('answer_responses', []):
-            response['reader_id'] = agent_id
+        if isinstance(body.get('answer_responses'), list):
+            for response in body['answer_responses']:
+                if isinstance(response, dict):
+                    response['reader_id'] = agent_id
         if role == 'source-reliability' and isinstance(body.get('answer_evaluation'), dict):
             import reader_answers
             native_packet = load(packet)
@@ -423,13 +398,23 @@ def _stamp_identity(body, context, role, packet, dependencies=None, native_conte
     return body
 
 
-def review_prompt(packet, dependencies):
+def review_prompt(packet, dependencies, run=None):
     import review_wire
     packet_text, wire_guidance = review_wire.transport_packet(packet)
     prompt = ('Perform this isolated review. Use only the supplied packet and its authorized materials. '
               'Do not inspect the parent directory, other reviews, or author history. '
               'Return only the native machine-readable JSON result, never a PASS placeholder.'
-              + (' ' + wire_guidance if wire_guidance else '') + '\n\n' + packet_text)
+              + (' ' + wire_guidance if wire_guidance else ''))
+    helper = ROOT / 'scripts' / 'review_form.py'
+    if helper.is_file():
+        command = 'python3 -B ' + shlex.quote(str(helper))
+        p = shlex.quote(str(Path(packet).resolve()))
+        scope = ' --run ' + shlex.quote(str(Path(run).resolve())) if run else ''
+        prompt += (' If shell access is available, inspect the exact blank form with ' + command + ' template ' + p +
+                   ' and mechanically check your OWN private JSON before returning: ' + command + ' check ' + p +
+                   ' <private-review.json>' + scope + '. Use the run only as an argument to the helper. Do not inspect '
+                   'other run files. This checks fields, not writing quality. Without tools use the supplied packet directly.')
+    prompt += '\n\n' + packet_text
     if policy()['skill'] == 'reader-seat':
         prompt += '\n\nNative result schema:\n' + (ROOT / 'config/reader-review-result.schema.json').read_text()
     if policy()['skill'] == 'writer-pen':
@@ -457,46 +442,56 @@ def _job(run, number, role, packet, dependencies, timeout, native_context=None):
             need(prior['signature'] == signature and ref(prior['result']['path']) == prior['result'], 'Captured input or result changed')
             return prior['result']['path']
         need(not prior or prior.get('transport', 'cli') == 'cli', 'Resume the original host transport, not another backend')
-        if prior and prior.get('status') == 'running':
-            try:
-                os.kill(prior['owner_pid'], 0)
-            except ProcessLookupError:
-                pass
-            else:
-                raise ValueError('Review job still belongs to a live executor')
+        need(not prior or prior.get('status') == 'prelaunch-failed',
+             'CLI reviewer cannot be resumed in its ephemeral context. Original retained; no replacement reviewer.')
         attempts = (prior or {}).get('attempts', 0) + 1
         need(attempts <= policy()['max_technical_attempts'], 'Technical retry budget exhausted; report blocked, not a semantic failure')
         attempt_id = uuid.uuid4().hex
         batch['jobs'][role] = {'status': 'running', 'attempts': attempts, 'owner_pid': os.getpid(),
                                'signature': signature, 'attempt_id': attempt_id, 'packet': packet_ref, 'transport': 'cli',
+                               'dependencies': dependency_refs, 'native_context': native_context,
                                'prepared_at': now(), 'started_at': now()}
         batch['status'] = 'running'
     directory = Path(run) / 'execution' / ('round-' + str(number)) / (role + '-' + attempt_id)
-    prompt = review_prompt(packet, dependencies)
+    prompt = review_prompt(packet, dependencies, run)
+    captured = None
     try:
         captured = _invoke(prompt, directory, timeout)
         return commit_capture(run, number, role, attempt_id, captured, packet, dependencies, native_context)
-    except BaseException:
+    except BaseException as error:
+        # _invoke creates its private directory before launching any process.
+        status = 'blocked' if directory.exists() or captured else 'prelaunch-failed'
         with task(run, True) as state:
-            state['batches'][str(number)]['jobs'][role].update(status='blocked', failed_at=now())
+            job = state['batches'][str(number)]['jobs'][role]
+            job.update(status=status, failed_at=now(), failed_capture=captured,
+                       error=str(error), findings=getattr(error, 'findings', []),
+                       structural=getattr(error, 'structural', []))
+        if status == 'blocked':
+            raise ValueError('CLI reviewer cannot be resumed in its ephemeral context. Original retained; no replacement reviewer.') from error
         raise
 
 
-def commit_capture(run, number, role, attempt_id, captured, packet, dependencies, native_context=None):
-    original = load(captured['answer']['path'])
-    validate_return(original, role)
+def assessed(run, original, captured, role, packet, dependencies, native_context=None):
     body = _stamp_identity(original, captured['context_id'], role, packet, dependencies, native_context, captured.get('agent_id'))
-    validate_native_return(run, body, role, packet)
+    findings = validate_native_return(run, body, role, packet, dependencies)
+    return body, findings
+
+
+def commit_capture(run, number, role, attempt_id, captured, packet, dependencies, native_context=None, original=None):
+    import review_repair
+    if original is None:
+        original = review_repair.parse(Path(captured['answer']['path']).read_text())
+    body, findings = assessed(run, original, captured, role, packet, dependencies, native_context)
     result = Path(captured['answer']['path']).parent / 'native-result.json'
     import writing_lifecycle
     writing_lifecycle.write_json(result, body, exclusive=True)
     with task(run, True) as state:
         current = state['batches'][str(number)]['jobs'][role]
-        need(current['attempt_id'] == attempt_id and current['status'] in {'running', 'started'}, 'Job ownership changed')
+        need(current['attempt_id'] == attempt_id and current['status'] in {'running', 'started', 'repair-sent'}, 'Job ownership changed')
         prior_contexts = {j['captured']['context_id'] for b in state['batches'].values()
                           for j in b['jobs'].values() if j.get('captured')}
         need(captured['context_id'] not in prior_contexts, 'A fresh review process reused an earlier context')
-        current.update(status='captured', captured=captured, result=ref(result), body_digest=digest(body),
+        current.update(status='captured', captured=captured, result=ref(result), body_digest=digest(body), findings=findings,
                        dependencies={r: ref(p) for r, p in dependencies.items()}, native_context=native_context, completed_at=now())
     return str(result.resolve())
 
@@ -596,7 +591,8 @@ def evidence_paths(run):
                     paths.update(p['path'] for p in (job['packet'], job['result'], job['captured']['answer'],
                                                    job['captured']['events'], job['captured']['stderr']))
                     paths.update(p['path'] for p in (job.get('prompt'), job['captured'].get('spawn'),
-                                                   job['captured'].get('adapter')) if p)
+                              job['captured'].get('adapter'), job['captured'].get('file_answer'),
+                              *job['captured'].get('repair', {}).values()) if p)
     return sorted(paths)
 
 
@@ -644,21 +640,24 @@ def verify_reviews(run, result_paths, method='independent', scoped_bindings=None
                 for item in (job['packet'], job['result'], captured['answer'], captured['events'], captured['stderr']):
                     need(ref(item['path']) == item, 'Original dispatch evidence changed')
                     evidence.add(item['path'])
-                for item in (job.get('prompt'), captured.get('spawn'), captured.get('adapter')):
+                for item in (job.get('prompt'), captured.get('spawn'), captured.get('adapter'), captured.get('file_answer'),
+                             *captured.get('repair', {}).values()):
                     if item:
                         need(ref(item['path']) == item, 'Original host collection evidence changed')
                         evidence.add(item['path'])
                 if captured['capture'] == 'fresh-native-tools':
                     import writing_host
-                    writing_host.verify_capture(captured, job)
+                    original = writing_host.verify_capture(captured, job, run, role)
                 else:
+                    import review_repair
+                    original = review_repair.parse(Path(captured['answer']['path']).read_text())
                     events = [json.loads(line) for line in Path(captured['events']['path']).read_text().splitlines() if line.strip().startswith('{')]
                     need(any(e.get('type') == 'thread.started' and e.get('thread_id') == captured['context_id'] for e in events), 'Captured identity is not in the original process events')
                 native_body = load(job['result']['path'])
-                stamped = _stamp_identity(load(captured['answer']['path']), captured['context_id'], role,
-                    job['packet']['path'], {r: d['path'] for r, d in job.get('dependencies', {}).items()},
-                    job.get('native_context'), captured.get('agent_id'))
-                need(native_body == stamped, 'Native review was changed instead of importing the original return')
+                stamped, findings = assessed(run, original, captured, role, job['packet']['path'],
+                      {r: d['path'] for r, d in job.get('dependencies', {}).items()}, job.get('native_context'))
+                need(digest(native_body) == digest(stamped) and findings == job.get('findings', []),
+                     'Native review differs from replay of original judgments and authorized patch')
                 included = bindings.get(role) == job['result']
                 if policy()['skill'] == 'writer-pen':
                     included = any(digest(r) == digest(native_body) for a in aggregates for r in a.get('reviewer_records', []))
@@ -783,8 +782,9 @@ def main():
             return 0
         print(json.dumps(result, ensure_ascii=False))
         return 0
-    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error, subprocess.TimeoutExpired):
-        print('Execution blocked; retain the current task and inspect private diagnostics. No acceptance was issued.', file=sys.stderr)
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
+        message = ' CLI transport does not support same-context repair; no replacement reviewer.' if 'ephemeral context' in str(exc) else ''
+        print('Execution blocked; retain the current task and inspect private diagnostics. No acceptance was issued.' + message, file=sys.stderr)
         return 1
 
 

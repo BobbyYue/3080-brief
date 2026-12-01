@@ -51,7 +51,7 @@ locked required-answer plan. Each complete unit record requires a current
 --stage during --output REVIEW`. Compare faithful alternatives and record
 cumulative effort inside the unit. After fixes, regenerate for the actual
 text. The existing final Reader evaluates the complete reading path with
-`reader_value` version 5; it does not inherit the author's retention reasons.
+`reader_value` version 6; it does not inherit the author's retention reasons.
 See [direct expression](direct-expression.md). Necessary negatives remain;
 word counts and pattern matches are never quality thresholds. The implementation
 binding includes the comparison module, so changing it invalidates old runs.

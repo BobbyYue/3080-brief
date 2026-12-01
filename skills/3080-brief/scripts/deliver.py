@@ -23,6 +23,9 @@ def checked_brief(arguments, *, draft=False):
         raise delivery.DeliveryBlocked("Exact delivery artifact was not included in review")
     paths = [Path(value) for name, value in vars(args).items() if value and name != "lifecycle_run"]
     paths.append(lifecycle.state_path(args.lifecycle_run))
+    visual = editorial_gate.visual_anchors.register(args.delivery_artifact,args.whiteboard_preview)
+    if visual:
+        paths.append(Path(visual["svg"]["path"]))
     paths.extend(map(Path, writing_execution.evidence_paths(args.lifecycle_run)))
     scripts = Path(__file__).resolve().parent
     paths.extend(scripts.glob("*.py"))

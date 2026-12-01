@@ -1,0 +1,17 @@
+# Same-context repair transport
+
+Entry point: `await runWritingHost(tools, {skillRoot, run, packets})`, with the same registered packet map as the CLI. Keep the original agent open until capture or a terminal rejection. Never dispatch another reviewer for a bad return.
+
+Python bridge: `python3 -B scripts/writing_host.py COMMAND RUN --request ATTEMPT_ID`. After `claim` and `started` (stdin: native spawn receipt), `finish` takes the original {arguments,spawn,wait} on stdin. Result: captured, blocked, or repair-required. `claim-repair` returns the exact same-agent send_input arguments; save the actual send receipt via `repair-sent` (stdin: {arguments,send}); `finish-repair` takes {wait} on stdin. One patch maximum per launch. An uncertain send must not be repeated. CLI ephemeral reviews cannot resume for repair.
+
+Native validator interface for both packages: scripts/native_review_transport.py, diagnose(body, packet_path, owner_path, dependencies). Body is the fully expanded, identity-stamped native review; dependencies maps a role to the frozen result path; owner_path is the registered packet owner, or None for an unmanaged test call. Return {"structural":[{"path":"/json/pointer","message":"..."}],"findings":[...]}. Use null path for an unlocalizable failure. Diagnose all structural faults separately from all substantive findings; no substring suppression of mixed validation messages. Collector treats a positive verdict with unresolved findings as invalid, never silently rewrites a judgment. All native delivery gates still apply.
+
+Repair reply: exactly {"patch":[{"path":"/json/pointer","value":...}]}. No full result, deletion, unsolicited field, verdict flip or overwrite of populated substantive content. Paths refer to raw wire fields, not synthetic reviewer identity. Request only defects with a safe correction. Retain/replay the original prompt, spawn, initial return, repair request, send receipt and return independently. A blocked attempt retains evidence for the author; not an acceptance.
+
+Do not initialize managed tasks until the staged scripts, including native validators, are frozen.
+
+Author handoff: `python3 -B scripts/writing_host.py author RUN` shows every role's status, retained issues, unpassed checks, findings, result and private record paths. Use the complete native result when revising the candidate. A structurally invalid return may still contain useful observations, but is not an accepted review. If a faithful repair or candidate revision is impossible, report the unresolved issues; do not replace a reviewer or claim delivery. After revising, use the existing lifecycle for the new candidate.
+
+The generated isolated prompt includes a role-local blank form and optional field check. For large native returns it also gives the fixed private attempt path for reviewer-return.json. Submit exactly {"review_file":"reviewer-return.json","sha256":"<actual file hash>"} as the initial completion, or return the entire JSON inline. The host freezes exact bytes, rejects path redirection, and checks the hash against the original wait on replay. Repair patches are always inline.
+
+Nonempty verdicts, reasons, findings, issues and valid decisions cannot be revised through the patch endpoint. A precisely identified invalid content action "preserve" admits only "keep"; an invalid comparison function or cue kind must become a registered enum. Inconsistent judgments and unlocalizable faults block: inspect the preserved original instead of guessing an interpretation.

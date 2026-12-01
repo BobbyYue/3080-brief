@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from review_evidence import Diagnostic
 
 VERSION = 1
 PROFILES = {"document", "brief", "message"}
@@ -52,7 +53,8 @@ def template(text, profile):
             "checks": {key: {"status": "pending", "reason": ""} for key in sorted(CHECKS)}}
 
 
-def validate(record, text, profile):
+def validate(record, text, profile, visual=None):
+    from visual_anchors import matches, fault
     prefix = "scan_reading"
     if not isinstance(record, dict):
         return [prefix + " review is required"]
@@ -71,20 +73,28 @@ def validate(record, text, profile):
         cues = []
     valid_cues = []
     for index, cue in enumerate(cues):
-        if (not isinstance(cue, dict) or not isinstance(cue.get("kind"), str)
-                or cue["kind"] not in KINDS or not _quote(cue.get("quote"), text)):
-            errors.append(f"{prefix}.cues[{index}] must quote the reviewed text and name its role")
+        if not isinstance(cue, dict) or not isinstance(cue.get("kind"), str) or cue["kind"] not in KINDS:
+            errors.append(Diagnostic(f"{prefix}.cues[{index}] must quote the reviewed text and name its role",
+                                     f"/cues/{index}/kind" if isinstance(cue,dict) else f"/cues/{index}"))
+            valid_cues.append("")
+        elif not (_quote(cue.get("quote"), text) and "visual_anchor" not in cue or
+                  cue["kind"] == "visual-label" and matches(cue.get("quote"),cue.get("visual_anchor"),visual)):
+            visual_label = cue["kind"]=="visual-label" and visual and any(
+                isinstance(cue.get("quote"),str) and cue["quote"].strip() and cue["quote"] in v["label"] for v in visual["labels"])
+            leaf = fault(cue.get("quote"),cue.get("visual_anchor"),visual) if "visual_anchor" in cue or visual_label else "/quote"
+            errors.append(Diagnostic(f"{prefix}.cues[{index}] must quote the reviewed text and name its role",
+                                     f"/cues/{index}"+leaf if leaf else None))
             valid_cues.append("")
         else:
             valid_cues.append(cue["quote"])
     if not _useful(record.get("takeaway")):
-        errors.append(prefix + " needs the reader's first-pass takeaway")
+        errors.append(Diagnostic(prefix + " needs the reader's first-pass takeaway",'/takeaway',False))
     conditions = record.get("conditions")
     if not isinstance(conditions, list):
         errors.append(prefix + " conditions must be a list")
         conditions = []
     if not conditions and not _useful(record.get("no_conditions_reason")):
-        errors.append(prefix + " must explain why no decisive condition is needed")
+        errors.append(Diagnostic(prefix + " must explain why no decisive condition is needed",'/no_conditions_reason',False))
     for index, item in enumerate(conditions):
         if not isinstance(item, dict):
             errors.append(f"{prefix}.conditions[{index}] must be an object")
@@ -93,32 +103,33 @@ def validate(record, text, profile):
         quote = item.get("quote")
         location = item.get("location", "cue")
         if not isinstance(location, str):
-            errors.append(f"{prefix}.conditions[{index}] invalid location")
+            errors.append(Diagnostic(f"{prefix}.conditions[{index}] invalid location",f'/conditions/{index}/location',False))
             continue
         if location in {"body", "missing"}:
             if cue_index is not None:
-                errors.append(f"{prefix}.conditions[{index}] buried/missing condition must use null cue_index")
+                errors.append(Diagnostic(f"{prefix}.conditions[{index}] buried/missing condition must use null cue_index",f'/conditions/{index}/cue_index',False))
             if location == "body" and not _quote(quote, text):
-                errors.append(f"{prefix}.conditions[{index}] body quote not found in current text")
+                errors.append(Diagnostic(f"{prefix}.conditions[{index}] body quote not found in current text",f'/conditions/{index}/quote',False))
             if location == "missing" and (not _useful(item.get("expected_condition")) or not _useful(item.get("basis"))):
                 errors.append(f"{prefix}.conditions[{index}] missing condition needs its expectation and basis")
-            errors.append(f"{prefix}.candidate_failed: decisive condition is {location}")
+            errors.append(Diagnostic(f"{prefix}.candidate_failed: decisive condition is {location}",f"/conditions/{index}",True))
             condition_check = record.get("checks", {})
             if isinstance(condition_check, dict):
                 condition_check = condition_check.get("conditions", {})
             if not isinstance(condition_check, dict) or condition_check.get("status") != "fail":
-                errors.append(prefix + ".conditions inconsistent_judgment: located failure requires fail")
+                errors.append(Diagnostic(prefix + ".conditions inconsistent_judgment: located failure requires fail",'/checks/conditions/status',False))
             continue
         if location != "cue":
-            errors.append(f"{prefix}.conditions[{index}] invalid location")
+            errors.append(Diagnostic(f"{prefix}.conditions[{index}] invalid location",f'/conditions/{index}/location',False))
             continue
-        if not _quote(quote, text):
-            errors.append(f"{prefix}.conditions[{index}] quote not found in current text")
+        if not _quote(quote, text) and not (type(cue_index) is int and 0 <= cue_index < len(valid_cues)
+                                            and _quote(quote,valid_cues[cue_index])):
+            errors.append(Diagnostic(f"{prefix}.conditions[{index}] quote not found in current text",f'/conditions/{index}/quote',False))
         if (type(cue_index) is not int or not 0 <= cue_index < len(valid_cues)
                 or not _quote(quote, valid_cues[cue_index])):
-            errors.append(f"{prefix}.conditions[{index}] is missing from the selected scanning cue")
+            errors.append(Diagnostic(f"{prefix}.conditions[{index}] is missing from the selected scanning cue",f'/conditions/{index}/cue_index' if type(cue_index) is not int or not 0 <= cue_index < len(valid_cues) else None,False))
     if not _quote(record.get("detail_quote"), text):
-        errors.append(prefix + " must locate necessary detail in the current text")
+        errors.append(Diagnostic(prefix + " must locate necessary detail in the current text",'/detail_quote',False))
     checks = record.get("checks")
     if not isinstance(checks, dict) or set(checks) != CHECKS:
         errors.append(prefix + " needs orientation, conditions and detail judgments")
@@ -129,11 +140,11 @@ def validate(record, text, profile):
                 continue
             status = check.get("status")
             if status == "fail":
-                errors.append(f"{prefix}.{key} candidate_failed")
+                errors.append(Diagnostic(f"{prefix}.{key} candidate_failed: {check.get('reason','')}",f"/checks/{key}/status",True))
             elif status == "pending":
-                errors.append(f"{prefix}.{key} review_incomplete")
+                errors.append(Diagnostic(f"{prefix}.{key} review_incomplete",f'/checks/{key}/status',False))
             elif status != "pass":
-                errors.append(f"{prefix}.{key} invalid_status")
+                errors.append(Diagnostic(f"{prefix}.{key} invalid_status",f'/checks/{key}/status',False))
             if not _useful(check.get("reason")):
-                errors.append(f"{prefix}.{key} missing_specific_reason")
+                errors.append(Diagnostic(f"{prefix}.{key} missing_specific_reason",f'/checks/{key}/reason',False))
     return errors

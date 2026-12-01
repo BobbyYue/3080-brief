@@ -21,6 +21,7 @@ import lifecycle_delivery
 import writing_lifecycle as lifecycle
 from lifecycle_fixture import prepare_flow
 from native_lifecycle_fixture import prepare_native_flow
+from build_review_packet import ROLE_GATES
 
 
 class CheckedDeliveryCLITests(unittest.TestCase):
@@ -71,7 +72,8 @@ class CheckedDeliveryCLITests(unittest.TestCase):
         self.reviews = []
         for role, axes in editorial_gate.AXES.items():
             review = {"reviewer_role": role, "artifact_set_id": bundle["artifact_binding"], "review_round": 1,
-                "verdict": "PASS", "checks": [{"name": "Fixture integrity", "result": "PASS", "reason": "STRUCTURAL FIXTURE ONLY"}],
+                "verdict": "PASS", "checks": [{"name": f"G{i+1:02}", "result": "PASS", "reason": "STRUCTURAL FIXTURE ONLY"}
+                                              for i in range(len(ROLE_GATES[role])+1)],
                 "blocking_issues": [], "unsupported_claims": [], "missing_coverage": [], "required_fixes": [],
                 "reader_value": structural_review(axes, bundle["artifact_binding"], self.artifact.read_text(), self.fixture.source_path.read_text(), preview)}
             if role in {"reader", "source"}:

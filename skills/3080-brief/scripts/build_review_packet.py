@@ -142,7 +142,9 @@ def packet_for(role, args):
     }
     hashes = {k: v for k, v in hashes.items() if v}
     artifact_set_id = hashlib.sha256(json.dumps(hashes, sort_keys=True).encode("utf-8")).hexdigest()
-    gates = "\n".join(f"- {gate}" for gate in ROLE_GATES[role])
+    assigned = [*ROLE_GATES[role],
+        "Publication boundary: verify the actual local candidate and supplied preview. A content PASS is not permission to publish, share or install. Do not claim unaudited external rendering, publication or permissions."]
+    gates = "\n".join(f"- G{i:02}: {gate}" for i,gate in enumerate(assigned,1))
 
     common = f"""# 3080 Brief Independent Review Packet
 
@@ -155,6 +157,8 @@ def packet_for(role, args):
 - Exact local delivery artifact: {getattr(args, 'delivery_artifact', '') or 'Not bound; checked delivery is unavailable.'}
 - Inspect that artifact with its supplied preview; verify it agrees with the draft. Hash identity alone is not content-equivalence evidence.
 - Isolation: do not request, infer, or reference another reviewer's opinion.
+- Registered document preview: {args.document_preview or 'not supplied'}
+- Registered picture preview: {args.whiteboard_preview or 'not supplied'}
 
 ## Artifact Hashes
 
@@ -202,6 +206,8 @@ any actual edit follows scoped revalidation for changed artifact layers.
     elif role == "source":
         evidence = f"""
 ## Independent Source Evidence
+
+Exact normalized source: {args.source_snapshot}
 
 ### Non-Appendix Source Outline
 
@@ -268,6 +274,13 @@ Return JSON only. Validate against `references/independent-review.schema.json`; 
 ```
 
 Return `FAIL` when required evidence is absent or a gate cannot be verified. Do not rewrite the brief.
+Return one check per assigned G-number (name = G01, G02, ... or its full numbered gate).
+A gate conditional on another format may pass only with the actual format and why it does not apply.
+Missing evidence for an applicable gate is a failure. All four issue/fix fields are arrays of
+strings, not objects; give location, exact evidence, reader impact and smallest repair there.
+Keep every independent judgment, including failures, in this role's native response.
+Top-level PASS requires ALL applicable checks and nested judgments complete and passing with no
+open fixes. Never use prose placeholders or submit the template unchanged.
 """
     editorial = "\n## Mandatory Editorial Evidence\n\nComplete `reader_value` in the same response; no extra reviewer. An addition needs a concrete misunderstanding it prevents, not merely completeness. Record optional stylistic preferences as nonblocking. Keep audit fields out of the brief.\n\n"
     editorial += "\n".join(f"- {axis}: {reader_value.GUIDANCE[axis]}" for axis in editorial_gate.AXES[role])
@@ -278,6 +291,23 @@ Return `FAIL` when required evidence is absent or a gate cannot be verified. Do 
     if role == 'reader':
         surface = bundle.get('body_visible_text') or bundle.get('delivery_artifact') or bundle['body_candidate']
         editorial += "\nDirect-expression reading surface: " + surface['path'] + ". Inspect this candidate once in reading order; overlapping TLDR/body excerpts and visual-spec metadata are not extra occurrences.\n"
+        editorial += ("Scan cues are {kind,quote}; kind is title, heading, lead, emphasis, visual-label or table-label. "
+            "For location=cue attach the zero-based cue_index and an exact substring of that very cue. "
+            "Do not use an adjacent qualifier unless included in that cue. For comparison.function use only "
+            "claim, scope, correction, refusal, prohibition, negative-finding, quotation or comparison. "
+            "Opening/whole_text/cluster decision is keep or revise. Empty detected arrays stay empty unless "
+            "you found a real additional item. A pending classification is not a completed review.\n")
+    if role in ('reader','visual') and bundle.get('visual_anchors'):
+        v=bundle['visual_anchors']
+        editorial += ("\nVisual-only label: inspect the registered preview. If you actually see the exact quoted label, "
+            "add visual_anchor={element,svg_sha256,render_sha256} to that scan cue (kind=visual-label) or presentation check. "
+            "Use the element number below; source/spec/alt text alone is not visible evidence. "
+            "Other cues and detail_quote still require candidate text.\n" +
+            json.dumps(dict(svg_sha256=v['svg']['sha256'],render_sha256=v['preview']['sha256'],elements=v['labels']),ensure_ascii=False)+"\n")
+    if role=='visual':
+        editorial += ("\nUse the absolute path of the specific supplied render as render_path. Record the actual reading order "
+            "and a visible label, not the spec rationale or a paraphrase. Use the claim weights and visible tokens "
+            "for coverage, including each P0; inspect both renders for scope, hierarchy, clipping and comparisons.\n")
     editorial += "\n\n```json\n" + json.dumps(reader_value.template(editorial_gate.AXES[role], artifact_set_id, review_text, source_text, expression_text=direct_text), ensure_ascii=False, indent=2) + "\n```\n"
     body_evidence = body_completion.packet(bundle["body_completion"], role) if role in body_completion.ROLES else ""
     return common + evidence + output_contract + editorial + body_evidence, artifact_set_id

@@ -9,16 +9,17 @@ async function runWritingHost(tools, options) {
   const command = async (args, input) => {
     const parts = [python, '-B', script, ...args];
     let cmd = parts.map(quote).join(' ');
+    const budget = args[0] === 'claim-repair' || args[0] === 'finish' ? 30000 : 4000;
     if (input !== undefined) cmd = quote(python) + ' -c ' + quote('import subprocess,sys,termios; a=termios.tcgetattr(0); a[3]&=~(termios.ECHO|termios.ICANON); termios.tcsetattr(0,termios.TCSANOW,a); p=subprocess.run(sys.argv[1:],input=sys.stdin.readline(),text=True,capture_output=True); sys.stdout.write(p.stdout); sys.stderr.write(p.stderr); sys.exit(p.returncode)') + ' ' + cmd;
-    let result = await tools.exec_command({cmd, tty: input !== undefined, yield_time_ms: 1000, max_output_tokens: 2000});
+    let result = await tools.exec_command({cmd, tty: input !== undefined, yield_time_ms: 1000, max_output_tokens: budget});
     let output = result.output || '';
     if (input !== undefined) {
       if (!result.session_id) throw new Error('Native bridge input channel failed');
-      result = await tools.write_stdin({session_id: result.session_id, chars: JSON.stringify(input) + '\n', yield_time_ms: 1000, max_output_tokens: 2000});
+      result = await tools.write_stdin({session_id: result.session_id, chars: JSON.stringify(input) + '\n', yield_time_ms: 1000, max_output_tokens: budget});
       output += result.output || '';
     }
     while (result.session_id) {
-      result = await tools.write_stdin({session_id: result.session_id, chars: '', yield_time_ms: 1000, max_output_tokens: 2000});
+      result = await tools.write_stdin({session_id: result.session_id, chars: '', yield_time_ms: 1000, max_output_tokens: budget});
       output += result.output || '';
     }
     if (result.exit_code !== 0) throw new Error('Managed native bridge rejected the operation; inspect its private records');
@@ -28,35 +29,64 @@ async function runWritingHost(tools, options) {
   if (options.nativeRun) args.push('--native-run', options.nativeRun);
   const active = new Map();
   let failure = null;
+  const readPrompt = async path => {
+    let text = '', offset = 0;
+    const reader = 'import pathlib,sys,json; s=pathlib.Path(sys.argv[1]).read_text(); start=int(sys.argv[2]); end=start+3000; print(json.dumps({"text":s[start:end],"more":end<len(s)},ensure_ascii=False))';
+    for (;;) {
+      const part = await tools.exec_command({cmd: quote(python) + ' -c ' + quote(reader) + ' ' + quote(path) + ' ' + offset, max_output_tokens: 16000});
+      if (part.exit_code !== 0) throw new Error('Prepared review input could not be read completely');
+      const fragment = JSON.parse(part.output);
+      text += fragment.text;
+      if (!fragment.more) return text;
+      offset += 3000;
+    }
+  };
   const review = async request => {
-      const promptResult = await tools.exec_command({cmd: quote(python) + ' -c ' + quote('import pathlib,sys,json; print(json.dumps({"text":pathlib.Path(sys.argv[1]).read_text()}))') + ' ' + quote(request.prompt), max_output_tokens: 60000});
-      if (promptResult.exit_code !== 0 || promptResult.original_token_count > 59000) throw new Error('Prepared review input could not be read completely');
-      const spawnArguments = {fork_context: false, message: JSON.parse(promptResult.output).text};
-      let spawn;
-      if (request.status === 'started') {
-        spawn = request.spawn;
-      } else {
-        if (request.status !== 'prepared') throw new Error('Uncertain prior launch; do not duplicate a possibly running reviewer');
-        await command(['claim', options.run, '--request', request.attempt_id]);
-        try { spawn = await tools.multi_agent_v1__spawn_agent(spawnArguments); }
-        catch (error) {
-          await command(['launch-failed', options.run, '--request', request.attempt_id],
-                        {name: error.name || 'Error', message: String(error.message || error), code: error.code || null});
-          throw new Error('Native launch failed without an agent receipt; inspect the saved error and confirm no agent exists before recover-launch');
+      const op = (name, value) => command([name, options.run, '--request', request.attempt_id], value);
+      let state = request.status;
+      if (state === 'blocked') throw new Error('Review is blocked. Read writing_host.py author RUN for original findings and records; do not replace the reviewer.');
+      if (state === 'repair-sending') throw new Error('Repair send is uncertain; inspect the original agent. Do not resend or start another reviewer.');
+      let spawn = request.spawn;
+      const waitFor = async () => {
+        for (let i = 0; i < 3; i++) {
+          const reply = await tools.multi_agent_v1__wait_agent({targets: [spawn.agent_id], timeout_ms: 120000});
+          if (!reply.timed_out) return reply;
         }
-        await command(['started', options.run, '--request', request.attempt_id], spawn);
-      }
-      // No short polling: preserve the same live reviewer across timeout waits.
-      let returned;
-      let waits = 0;
-      do {
-        returned = await tools.multi_agent_v1__wait_agent({targets: [spawn.agent_id], timeout_ms: 120000});
-      } while (returned.timed_out && ++waits < 3);
-      if (returned.timed_out) throw new Error('Review is still running; resume the same stored agent instead of starting another');
-      const raw = {arguments: spawnArguments, spawn, wait: returned};
+        throw new Error('Review is still running; resume the same stored agent instead of starting another');
+      };
       let imported;
-      try { imported = await command(['finish', options.run, '--request', request.attempt_id], raw); }
-      finally { await tools.multi_agent_v1__close_agent({target: spawn.agent_id}); }
+      if (!['repair-required', 'repair-sent'].includes(state)) {
+        if (state !== 'prepared' && state !== 'started') throw new Error('Uncertain prior launch; do not duplicate a possibly running reviewer');
+        const args = {fork_context: false, message: await readPrompt(request.prompt)};
+        if (state === 'prepared') {
+          await op('claim');
+          try { spawn = await tools.multi_agent_v1__spawn_agent(args); }
+          catch (error) {
+            await op('launch-failed', {name: error.name || 'Error', message: String(error.message || error), code: error.code || null});
+            throw new Error('Native launch failed without an agent receipt; inspect the saved error and confirm no agent exists before recover-launch');
+          }
+          await op('started', spawn);
+        }
+        imported = await op('finish', {arguments: args, spawn, wait: await waitFor()});
+        state = imported.status;
+      }
+      if (state === 'repair-required') {
+        const send = tools.multi_agent_v1__send_input;
+        if (typeof send !== 'function') throw new Error('Host lacks same-context send_input; original preserved. Do not launch a replacement reviewer.');
+        const args = await op('claim-repair');
+        if (args.target !== spawn.agent_id) throw new Error('Repair target differs from the original native reviewer');
+        let receipt;
+        try { receipt = await send(args); }
+        catch (error) {
+          await op('repair-sent', {arguments: args, error: String(error.message || error)});
+          throw new Error('Same-context send failed. Inspect private records; do not repeat the submission.');
+        }
+        imported = await op('repair-sent', {arguments: args, send: receipt});
+        state = imported.status;
+      }
+      if (state === 'repair-sent') imported = await op('finish-repair', {wait: await waitFor()});
+      await tools.multi_agent_v1__close_agent({target: spawn.agent_id});
+      if (imported.status === 'blocked') throw new Error('Review blocked; original findings retained at ' + imported.records + '. No acceptance or replacement reviewer.');
       return imported;
   };
   try {

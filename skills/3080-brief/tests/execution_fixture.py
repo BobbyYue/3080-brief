@@ -46,6 +46,7 @@ def seed_fixture(run, result_path):
     if set(originals) != set(rules['roles']):
         return
     jobs = {}
+    owner = aggregate.get("reader_value_receipt",{}).get("inputs",{}).get("path",result_path)
     for role, original in originals.items():
         body = execution.load(original)
         reviewer = body.get('reviewer', {})
@@ -70,7 +71,9 @@ def seed_fixture(run, result_path):
             'captured': {'capture': 'fresh-codex-process', 'context_id': context, 'agent_id': agent_id,
                          'returncode': 0, 'answer': execution.ref(original), 'events': execution.ref(events),
                          'stderr': execution.ref(stderr), 'command': ['SYNTHETIC-NOT-AN-INVOCATION']}}
+        import native_review_transport
+        jobs[role]["findings"] = native_review_transport.diagnose(body,packet,owner,{})["findings"]
     with execution.task(run, True) as task:
         task['batches'][str(number)].update(jobs=jobs, status='captured')
     if rules['skill'] != 'writer-pen':
-        execution.register_packets(run, {r: j['packet']['path'] for r, j in jobs.items()}, result_path)
+        execution.register_packets(run, {r: j['packet']['path'] for r, j in jobs.items()}, owner)

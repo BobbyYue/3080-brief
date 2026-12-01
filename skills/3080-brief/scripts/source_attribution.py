@@ -1,5 +1,6 @@
 """Bound source/author attribution records; lexical cues request review, not a verdict."""
 import hashlib
+from review_evidence import Diagnostic
 import json
 import re
 
@@ -82,13 +83,14 @@ def validate(record, text, source='', mode='reader', profile='functional'):
     if record.get('source_sha256') != (sha(source) if mode == 'source' else None):
         errors.append('source_attribution source binding differs')
     if not substantive(record.get('whole_text_scan')):
-        errors.append('source_attribution missing whole-text observation')
+        errors.append(Diagnostic('source_attribution missing whole-text observation','/whole_text_scan',False))
     items = record.get('items')
     if not isinstance(items, list):
         return errors + ['source_attribution items must be an array']
     expected, seen = {unit['id']: unit for unit in units(text)}, set()
     normalized_source = normalize(source)
-    for item in items:
+    for index,item in enumerate(items):
+        p=f'/items/{index}'
         if not isinstance(item, dict) or not isinstance(item.get('id'), str) or item['id'] in seen:
             errors.append('source_attribution invalid or repeated item'); continue
         seen.add(item['id'])
@@ -99,33 +101,33 @@ def validate(record, text, source='', mode='reader', profile='functional'):
             errors.append('source_attribution required clause changed')
         kind, negative, scope = item.get('kind'), item.get('negative_status'), item.get('source_scope')
         if not isinstance(kind, str) or kind not in KINDS:
-            errors.append('source_attribution invalid claim kind')
+            errors.append(Diagnostic('source_attribution invalid claim kind',p+'/kind',False))
         if not isinstance(negative, str) or negative not in NEGATIVES:
-            errors.append('source_attribution invalid negative status')
+            errors.append(Diagnostic('source_attribution invalid negative status',p+'/negative_status',False))
         if not isinstance(scope, str) or scope not in SCOPES:
-            errors.append('source_attribution invalid evidence scope')
+            errors.append(Diagnostic('source_attribution invalid evidence scope',p+'/source_scope',False))
         if mode == 'source' and kind == 'source-fact' and scope not in ('quoted-passage', 'provided-material'):
-            errors.append('source_attribution source fact has no source scope')
+            errors.append(Diagnostic('source_attribution source fact has no source scope',p+'/source_scope',False))
         if kind == 'fictional-voice' and (not isinstance(profile, str) or profile not in {'literary', 'spoken', 'teaching'}):
-            errors.append('source_attribution fictional voice uses wrong profile')
+            errors.append(Diagnostic('source_attribution fictional voice uses wrong profile',p+'/kind',False))
         for key in ('speaker', 'basis'):
             if not substantive(item.get(key)):
-                errors.append('source_attribution missing ' + key)
+                errors.append(Diagnostic('source_attribution missing ' + key,p+'/'+key,False))
         for key in ('speaker_basis', 'support_quote'):
             if not isinstance(item.get(key), str):
-                errors.append('source_attribution invalid ' + key)
+                errors.append(Diagnostic('source_attribution invalid ' + key,p+'/'+key,False))
             elif mode == 'reader' and item[key]:
-                errors.append('source_attribution blind reader cannot supply unseen source evidence')
+                errors.append(Diagnostic('source_attribution blind reader cannot supply unseen source evidence',p+'/'+key,False))
             elif mode == 'source' and item[key] and normalize(item[key]) not in normalized_source:
-                errors.append('source_attribution evidence quote absent from bound source')
+                errors.append(Diagnostic('source_attribution evidence quote absent from bound source',p+'/'+key,False))
         if item.get('status') not in ('pass', 'fail'):
-            errors.append('source_attribution missing item status')
+            errors.append(Diagnostic('source_attribution missing item status',p+'/status',False))
         elif item['status'] == 'fail':
-            errors.append('source_attribution unresolved claim attribution')
+            errors.append(Diagnostic('source_attribution unresolved claim attribution',p+'/status',True))
         if mode == 'source' and (kind == 'source-fact' or negative == 'confirmed') and not item.get('support_quote'):
-            errors.append('source_attribution unresolved unsupported source/negative claim')
+            errors.append(Diagnostic('source_attribution unresolved unsupported source/negative claim',p+'/support_quote',item.get('status')=='fail'))
         if mode == 'source' and item.get('speaker') not in ('source', 'author', 'unknown', 'fictional speaker') and not item.get('speaker_basis'):
-            errors.append('source_attribution unresolved speaker identity')
+            errors.append(Diagnostic('source_attribution unresolved speaker identity',p+'/speaker_basis',item.get('status')=='fail'))
     if set(expected) - seen:
         errors.append('source_attribution a required clause is unreviewed')
     return errors

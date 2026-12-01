@@ -9,7 +9,9 @@ GUIDANCE = ('Wire protocol v1: return every requested judgment and item ID. You 
     'from templates and registered quote/context anchors; retain other identity fields. Code restores only exact supplied values, never verdicts, '
     'reasons or missing items. Context references point to _windows in the same template. For deletion comparisons '
     'choose the actual quote; code may derive without from that exact unique deletion. New observations need their '
-    'own exact quote and context. The native schema applies after this deterministic expansion; full records remain accepted.')
+    'own exact quote and context. For registered defensive items return issue_id plus your own judgment fields; '
+    'the host already has the exact span and deletion. For registered direct comparisons return id plus judgments; '
+    'do not retype offsets. The native schema applies after this deterministic expansion; full records remain accepted.')
 META = {'version', 'artifact_binding', 'text_sha256', 'source_sha256', 'mode', 'profile'}
 TEMPLATES = {'reader_value_template': 'reader_value', 'context_review_template': 'context_review',
              'source_attribution_template': 'source_attribution', 'attribution_template': 'attribution_replay'}
@@ -53,11 +55,31 @@ def compact(value):
     return result
 
 
+def restore_registered(items, template_items, key, fields):
+    if not isinstance(items, list) or not isinstance(template_items, list):
+        return
+    registered = {row[key]: row for row in template_items if isinstance(row, dict) and isinstance(row.get(key), str)}
+    for row in items:
+        if not isinstance(row, dict) or not isinstance(row.get(key), str):
+            continue
+        original = registered.get(row[key])
+        if original is not None:
+            for field in fields:
+                if field in original:
+                    row.setdefault(field, copy.deepcopy(original[field]))
+
+
 def expand(value, template):
     if not isinstance(value, dict) or not isinstance(template, dict):
         return value
     result = copy.deepcopy(value)
     record_kind = kind(template)
+    if template.get('scope') == 'entire-supplied-surface':
+        restore_registered(result.get('items'), template.get('items'), 'issue_id',
+                           ('quote', 'start', 'end', 'context', 'context_start', 'context_end', 'without'))
+    if 'comparisons' in template and 'stage' in template:
+        restore_registered(result.get('comparisons'), template['comparisons'], 'id',
+                           ('quote', 'signals', 'occurrences'))
     if record_kind:
         for field in META & set(template):
             result.setdefault(field, copy.deepcopy(template[field]))

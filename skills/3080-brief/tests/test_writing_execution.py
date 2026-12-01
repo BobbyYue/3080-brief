@@ -193,7 +193,7 @@ class ExecutionTests(unittest.TestCase):
             execution.dispatch(self.run, packets)
         self.assertEqual(self.calls, [])
 
-    def test_malformed_json_return_is_a_retryable_technical_failure(self):
+    def test_completed_malformed_cli_review_cannot_be_replaced(self):
         self.initialize(); self.candidate(); lifecycle.start_review(self.run, self.artifact)
         packets = {r: self.save(r + '-packet.json', {'role': r}) for r in self.rules['roles']}
         execution.register_packets(self.run, packets, self.plan)
@@ -209,9 +209,12 @@ class ExecutionTests(unittest.TestCase):
         with patch.object(execution, '_invoke', malformed_once):
             with self.assertRaises(ValueError):
                 execution.dispatch(self.run, packets)
-            self.assertEqual(execution.dispatch(self.run, packets)['round'], 1)
+            with self.assertRaisesRegex(ValueError, 'no replacement reviewer'):
+                execution.dispatch(self.run, packets)
         with execution.task(self.run) as task:
-            self.assertEqual(task['batches']['1']['jobs']['reader']['attempts'], 2)
+            job = task['batches']['1']['jobs']['reader']
+            self.assertEqual(job['attempts'], 1)
+            self.assertEqual(job['status'], 'blocked')
 
     def test_native_host_transport_records_actual_spawn_and_completion_shape(self):
         import writing_host

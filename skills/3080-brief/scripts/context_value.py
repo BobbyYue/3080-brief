@@ -7,6 +7,7 @@ import re
 import source_attribution
 import defensive_expression
 import reader_delivery
+from review_evidence import Diagnostic, below
 
 VERSION = 5
 INSTRUCTION_BOUNDARY_GUIDANCE = (
@@ -82,8 +83,8 @@ def template(text, profile='functional'):
 def validate(record, text, profile=None, source=None):
     if not isinstance(record, dict):
         return ['context_value missing contextual comparison']
-    errors = defensive_expression.validate(record.get('defensive_expression'), text, record.get('profile'))
-    errors.extend(source_attribution.validate(record.get('attribution_replay'), text, profile=record.get('profile')))
+    errors = below('/defensive_expression',defensive_expression.validate(record.get('defensive_expression'), text, record.get('profile')))
+    errors.extend(below('/attribution_replay',source_attribution.validate(record.get('attribution_replay'), text, profile=record.get('profile'))))
     if source is not None:
         errors.extend(source_attribution.validate(record.get('source_attribution'), text, source, 'source', record.get('profile')))
         if isinstance(record.get('source_attribution'), dict) and isinstance(record.get('attribution_replay'), dict):
@@ -92,16 +93,17 @@ def validate(record, text, profile=None, source=None):
         errors.append('context_value stale version or text binding')
     if not isinstance(record.get('profile'), str) or record.get('profile') not in {'functional', 'literary', 'teaching', 'spoken'} or (profile and record.get('profile') != profile):
         errors.append('context_value wrong writing profile')
-    errors.extend(reader_delivery.validate(record.get('whole_text_scan'), text, record.get('profile')))
+    errors.extend(below('/whole_text_scan',reader_delivery.validate(record.get('whole_text_scan'), text, record.get('profile'))))
     for key in ('audience', 'purpose'):
         if not nonempty(record.get(key)):
-            errors.append('context_value missing ' + key)
+            errors.append(Diagnostic('context_value missing ' + key,'/' + key,False))
     items = record.get('items')
     if not isinstance(items, list):
         return errors + ['context_value items must be an array']
     expected = {p['id']: p for p in probes(text)}
     seen = set()
-    for item in items:
+    for index,item in enumerate(items):
+        p=f'/items/{index}'
         if not isinstance(item, dict):
             errors.append('context_value item must be an object'); continue
         identity = item.get('id')
@@ -110,29 +112,29 @@ def validate(record, text, profile=None, source=None):
         seen.add(identity)
         context, quote = item.get('context'), item.get('quote')
         if not nonempty(context) or context not in text or not nonempty(quote) or quote not in context:
-            errors.append('context_value context/quote is not anchored'); continue
+            errors.append(Diagnostic('context_value context/quote is not anchored',p+'/quote' if nonempty(context) and context in text else p+'/context',False)); continue
         if identity in expected and (context != expected[identity]['context'] or item.get('context_start') != expected[identity]['context_start']):
             errors.append('context_value detected context was changed')
         if identity in expected and any(not re.search(pattern, quote, re.I) for name, pattern in SIGNALS if name in expected[identity]['signals']):
-            errors.append('context_value deletion span does not cover the detected concern')
+            errors.append(Diagnostic('context_value deletion span does not cover the detected concern',p+'/quote',False))
         if context.count(quote) != 1:
-            errors.append('context_value select an unambiguous deletion span')
+            errors.append(Diagnostic('context_value select an unambiguous deletion span',p+'/quote',False))
         without = context.replace(quote, '', 1)
         if item.get('without') != without:
-            errors.append('context_value deletion comparison does not match the exact edit')
+            errors.append(Diagnostic('context_value deletion comparison does not match the exact edit',p+'/without',False))
         for key in ('with_reading', 'without_reading', 'reason'):
             if not nonempty(item.get(key)):
-                errors.append('context_value missing concrete ' + key)
+                errors.append(Diagnostic('context_value missing concrete ' + key,p+'/'+key,False))
         if not isinstance(item.get('effect'), str) or item.get('effect') not in EFFECTS:
-            errors.append('context_value unknown reader effect')
+            errors.append(Diagnostic('context_value unknown reader effect',p+'/effect',False))
         if isinstance(item.get('effect'), str) and item.get('effect') not in {'none', ''} and item.get('with_reading') == item.get('without_reading'):
             errors.append('context_value claimed difference has identical readings')
         if item.get('effect') == 'voice' and (not isinstance(record.get('profile'), str) or record.get('profile') not in {'literary', 'spoken'}):
             errors.append('context_value voice-only justification uses the wrong profile')
         if not isinstance(item.get('decision'), str) or item.get('decision') not in DECISIONS:
-            errors.append('context_value missing content decision')
+            errors.append(Diagnostic('context_value missing content decision',p+'/decision',False))
         elif item['decision'] != 'keep' or item.get('effect') == 'none':
-            errors.append('context_value unresolved content selection')
+            errors.append(Diagnostic('context_value unresolved content selection',p+'/decision',True))
     if set(expected) - seen:
         errors.append('context_value a detected passage lacks comparison')
     return errors

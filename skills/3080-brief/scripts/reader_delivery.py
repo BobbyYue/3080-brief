@@ -1,5 +1,7 @@
 """Require an anchored whole-surface judgment, not a keyword-based quality score."""
 
+from review_evidence import Diagnostic
+
 CHECKS = ('answer', 'selection', 'ending')
 GUIDANCE = (
     'Complete whole_text_scan as three compact observations: answer, selection, ending. '
@@ -40,27 +42,27 @@ def validate(record, text, profile='functional'):
     for key in CHECKS:
         item = record[key]
         if not isinstance(item, dict) or set(item) != {'status', 'quote', 'reason', 'repair'}:
-            errors.append('reader_delivery malformed ' + key)
+            errors.append(Diagnostic('reader_delivery malformed ' + key,'/' + key,False))
             continue
         status, quote, repair = item['status'], item['quote'], item['repair']
         if not isinstance(status, str) or status not in {'pass', 'revise', 'unassessed', 'not_applicable'}:
-            errors.append('reader_delivery unreviewed ' + key)
+            errors.append(Diagnostic('reader_delivery unreviewed ' + key,'/' + key+'/status',False))
         if not substantive(item['reason']):
-            errors.append('reader_delivery missing task-specific reason: ' + key)
+            errors.append(Diagnostic('reader_delivery missing task-specific reason: ' + key,'/' + key+'/reason',False))
         if not isinstance(quote, str) or (quote and (not quote.strip() or quote not in text)):
-            errors.append('reader_delivery unanchored quote: ' + key)
+            errors.append(Diagnostic('reader_delivery unanchored quote: ' + key,'/' + key+'/quote',False))
         if not isinstance(repair, str):
-            errors.append('reader_delivery repair must be text: ' + key)
+            errors.append(Diagnostic('reader_delivery repair must be text: ' + key,'/' + key+'/repair',False))
         if status == 'not_applicable':
             if key != 'answer' or profile != 'literary' or quote or repair:
                 errors.append('reader_delivery cannot waive ' + key)
         elif status == 'pass':
             if not isinstance(quote, str) or not quote.strip():
-                errors.append('reader_delivery passed observation needs actual text: ' + key)
+                errors.append(Diagnostic('reader_delivery passed observation needs actual text: ' + key,'/' + key+'/quote',False))
             if repair:
-                errors.append('reader_delivery pass contradicts outstanding repair: ' + key)
+                errors.append(Diagnostic('reader_delivery pass contradicts outstanding repair: ' + key,'/' + key+'/repair',False))
         elif status in ('revise', 'unassessed'):
             if not substantive(repair):
-                errors.append('reader_delivery unresolved observation needs repair: ' + key)
-            errors.append('reader_delivery unresolved ' + key + ': ' + status)
+                errors.append(Diagnostic('reader_delivery unresolved observation needs repair: ' + key,'/' + key+'/repair',False))
+            errors.append(Diagnostic('reader_delivery unresolved ' + key + ': ' + status,'/' + key+'/status',status == 'revise'))
     return errors

@@ -14,6 +14,7 @@ import context_value
 import direct_expression
 import source_attribution
 import scan_reading
+from review_evidence import Diagnostic, below
 
 VERSION = 6
 SCAN_PROFILE = "brief"
@@ -34,6 +35,7 @@ GUIDANCE["expression"] += " Review the whole candidate; record craft_checks with
 GUIDANCE['expression'] += ' Complete direct_expression independently for the final text. ' + direct_expression.GUIDANCE
 GUIDANCE['expression'] += ' ' + scan_reading.GUIDANCE
 GUIDANCE['presentation'] += ' Verify the actual scan path across TLDR, picture and question table: required answers and decisive conditions remain visible together; full explanations stay accessible. Do not infer gaze or comprehension from layout.'
+GUIDANCE['presentation'] += ' On a standalone picture, judge a repeated limit within its visible caption or label, never against the opening/table alone. Return a real defect with the exact cut and the remaining same-boundary quote to the author.'
 GUIDANCE["meaning"] += " In detail_support, compare source and edits: preserve quantity, range, frequency, attribution, logic, uncertainty and intent. No invention for rhythm; label permitted illustrative examples."
 GUIDANCE['meaning'] += ' Complete source_attribution in this same source review. ' + source_attribution.GUIDANCE
 
@@ -115,10 +117,11 @@ def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def validate(review, axes, binding, text, *, source="", renders=(), expression_text=None):
+def validate(review, axes, binding, text, *, source="", renders=(), expression_text=None, visual=None):
+    from visual_anchors import matches, fault
     """Check coverage, anchors and freshness, not whether prose is 'human'."""
     if not isinstance(review, dict):
-        return ["missing reader_value review"]
+        return [Diagnostic("missing reader_value review","")]
     errors = []
     if type(review.get("version")) is not int or review.get("version") != VERSION or review.get("artifact_binding") != binding:
         errors.append("reader_value version or artifact binding is stale")
@@ -129,25 +132,38 @@ def validate(review, axes, binding, text, *, source="", renders=(), expression_t
     for axis in axes:
         item = checks[axis]
         prefix = f"reader_value.{axis}"
+        p = "/checks/"+axis
         if not isinstance(item, dict):
             errors.append(f"{prefix} must be an object")
             continue
         for key in ("location", "reader_effect", "protected_meaning"):
             if not substantive(item.get(key)):
-                errors.append(f"{prefix} missing {key}")
+                errors.append(Diagnostic(f"{prefix} missing {key}",p+"/"+key))
         quote = item.get("quote", "")
-        if not isinstance(quote, str) or not normalize(quote) or normalize(quote) not in normalized_text:
-            errors.append(f"{prefix} quote not found in reviewed text")
+        anchored = isinstance(quote,str) and bool(normalize(quote)) and normalize(quote) in normalized_text
+        anchor_leaf="/quote"
+        if axis == "presentation":
+            if "visual_anchor" in item:
+                anchored = matches(quote,item["visual_anchor"],visual) and item.get("render_path") == visual["preview"]["path"]
+                anchor_leaf = fault(quote,item["visual_anchor"],visual) or ("/render_path" if visual else None)
+            elif visual:
+                # Do not let a private spec value impersonate an observed label.
+                candidate=read_text(visual["candidate"]["path"])
+                anchored = isinstance(quote,str) and bool(normalize(quote)) and normalize(quote) in normalize(candidate)
+                if not anchored and isinstance(quote,str) and quote.strip() and any(quote in x["label"] for x in visual["labels"]):
+                    anchor_leaf = "/visual_anchor"
+        if not anchored:
+            errors.append(Diagnostic(f"{prefix} quote not found in reviewed text or registered visual evidence",p+anchor_leaf if anchor_leaf else None))
         if not isinstance(item.get("status"), str) or item.get("status") not in {"pass", "fail"}:
-            errors.append(f"{prefix} requires pass/fail")
+            errors.append(Diagnostic(f"{prefix} requires pass/fail",p+'/status',False))
         if not isinstance(item.get("action"), str) or item.get("action") not in {"keep", "revise", "remove", "defer"}:
-            errors.append(f"{prefix} requires a content disposition")
-        if item.get("status") != "pass" or item.get("action") != "keep":
-            errors.append(f"{prefix} retains an unresolved reader problem")
+            errors.append(Diagnostic(f"{prefix} requires a content disposition",p+'/action',False))
+        if item.get("status") == "fail" or item.get("action") in ("revise","remove","defer"):
+            errors.append(Diagnostic(f"{prefix} retains an unresolved reader problem: {item.get('reader_effect','')}",p,True))
         if axis == "expression":
-            errors.extend(scan_reading.validate(item.get("scan_reading"), text if expression_text is None else expression_text, SCAN_PROFILE))
-            errors.extend(direct_expression.validate(item.get('direct_expression'),
-                text if expression_text is None else expression_text, 'after'))
+            errors.extend(below(p+"/scan_reading",scan_reading.validate(item.get("scan_reading"), text if expression_text is None else expression_text, SCAN_PROFILE,visual)))
+            errors.extend(below(p+"/direct_expression",direct_expression.validate(item.get('direct_expression'),
+                text if expression_text is None else expression_text, 'after')))
             probes = item.get("craft_checks")
             if not isinstance(probes, dict) or set(probes) != set(CRAFT_GUIDANCE):
                 errors.append(f"{prefix} requires concrete_detail, progression and reading_flow evidence")
@@ -159,29 +175,29 @@ def validate(review, axes, binding, text, *, source="", renders=(), expression_t
                         continue
                     evidence = probe.get("quote", "")
                     if not isinstance(evidence, str) or not normalize(evidence) or normalize(evidence) not in normalized_text:
-                        errors.append(f"{label} quote not found in reviewed text")
+                        errors.append(Diagnostic(f"{label} quote not found in reviewed text",p+'/craft_checks/'+name+'/quote',False))
                     if not substantive(probe.get("reason")):
-                        errors.append(f"{label} requires a concrete reader-effect reason")
+                        errors.append(Diagnostic(f"{label} requires a concrete reader-effect reason",p+'/craft_checks/'+name+'/reason',False))
                     if probe.get("status") != "pass":
-                        errors.append(f"{label} missing or unresolved; no extra style-only review round")
+                        errors.append(Diagnostic(f"{label} missing or unresolved; no extra style-only review round",p+"/craft_checks/"+name+"/status",probe.get("status")=="fail"))
         if axis == "selection":
             if not substantive(item.get("removal_effect")):
-                errors.append(f"{prefix} must explain the consequence of removing this passage")
-            errors.extend(context_value.validate(item.get("context_review"), text, 'functional'))
+                errors.append(Diagnostic(f"{prefix} must explain the consequence of removing this passage",p+'/removal_effect',False))
+            errors.extend(below(p+"/context_review",context_value.validate(item.get("context_review"), text, 'functional')))
         if axis == "meaning":
-            errors.extend(source_attribution.validate(item.get('source_attribution'), text, source, 'source'))
+            errors.extend(below(p+"/source_attribution",source_attribution.validate(item.get('source_attribution'), text, source, 'source')))
             if not substantive(item.get("detail_support")):
-                errors.append(f"{prefix} must explain source support for specificity")
+                errors.append(Diagnostic(f"{prefix} must explain source support for specificity",p+'/detail_support',False))
             quote = item.get("source_quote", "")
             if not isinstance(quote, str) or not normalize(quote) or normalize(quote) not in normalized_source:
-                errors.append(f"{prefix} source quote not found")
+                errors.append(Diagnostic(f"{prefix} source quote not found",p+'/source_quote',False))
         if axis == "presentation":
             allowed = {str(Path(p).resolve()) for p in renders}
             render = item.get("render_path")
             if not isinstance(render, str) or str(Path(render).resolve()) not in allowed:
-                errors.append(f"{prefix} must reference supplied render evidence")
+                errors.append(Diagnostic(f"{prefix} must reference supplied render evidence",p+'/render_path',False))
             if not substantive(item.get("observation")):
-                errors.append(f"{prefix} missing visible reading-order observation")
+                errors.append(Diagnostic(f"{prefix} missing visible reading-order observation",p+'/observation',False))
         if axis == "unit_roles":
             roles = item.get("roles")
             if not isinstance(roles, dict) or set(roles) != {"takeaway", "picture", "questions"}:

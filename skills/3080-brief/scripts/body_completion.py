@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Body integrity and existing-review evidence, not a semantic completeness oracle."""
 import argparse
+from review_evidence import Diagnostic
 import hashlib
 import json
 import re
@@ -203,7 +204,7 @@ def visible_ref(snapshot, candidate):
     return {**ref(snapshot), "candidate_sha256": ref(candidate)["sha256"]} if snapshot else None
 
 
-def candidate_text(candidate, visible_text=None):
+def candidate_text(candidate, visible_text=None, *, block_lines=False):
     import reader_value
     path = Path(candidate)
     if path.suffix.lower() == ".docx":
@@ -213,23 +214,45 @@ def candidate_text(candidate, visible_text=None):
         return "\n".join("".join(t.text or "" for run in p.findall(".//w:r", ns)
                                   if run.find("w:rPr/w:vanish", ns) is None
                                   for t in run.findall("w:t", ns)) for p in root.findall(".//w:p", ns))
-    if path.suffix.lower() in {".html", ".htm"}:
+    is_html = path.suffix.lower() in {".html", ".htm"}
+    if is_html or (block_lines and path.suffix.lower() == ".xml"):
         # CSS visibility needs an independently inspected rendered snapshot.
         # Keep this local: general editorial extraction has its own contract.
-        try:
-            reader_value.read_text(path)
-        except ValueError:
-            if not visible_text:
-                raise ValueError("HTML CSS visibility requires --body-visible-text from the rendered candidate")
+        if is_html:
+            try:
+                reader_value.read_text(path)
+            except ValueError:
+                if not visible_text:
+                    raise ValueError("HTML CSS visibility requires --body-visible-text from the rendered candidate")
         class BodyText(reader_value.VisibleText):
+            blocks = {"p", "div", "section", "article", "li", "blockquote", "td", "th",
+                      "h1", "h2", "h3", "h4", "h5", "h6", "heading", "title", "figure",
+                      "figcaption", "text", "whiteboard", "caption", "br", "callout"}
+
             def handle_starttag(self, tag, attrs):
                 values = dict(attrs)
                 if (tag == "details" and "open" not in values or "inert" in values or
                         re.search(r"opacity\s*:\s*0(?:\D|$)|visibility\s*:\s*collapse|clip(?:-path)?\s*:", values.get("style", ""), re.I)):
                     attrs = [*attrs, ("hidden", "")]
                 super().handle_starttag(tag, attrs)
+                if block_lines and tag in self.blocks:
+                    self.parts.append("\n")
+
+            def handle_endtag(self, tag):
+                super().handle_endtag(tag)
+                if block_lines and tag in self.blocks:
+                    self.parts.append("\n")
+
+            def handle_startendtag(self, tag, attrs):
+                if block_lines and tag in self.blocks:
+                    self.parts.append("\n")
+
+            def handle_data(self, data):
+                super().handle_data(re.sub(r"[\t\n\r ]+", " ", data) if block_lines else data)
         parser = BodyText()
         parser.feed(path.read_text(encoding="utf-8"))
+        if block_lines:
+            return "\n".join(line.strip() for line in "".join(parser.parts).splitlines() if line.strip())
         return " ".join(parser.parts)
     return reader_value.read_text(path)
 
@@ -284,48 +307,49 @@ def review_errors(review, bundle):
         data = current(record)
         result = review.get("body_completion")
         if not isinstance(result, dict) or result.get("version") != 1 or result.get("evidence_sha256") != record["evidence_sha256"]:
-            return [role + " missing or stale body_completion judgments"]
+            return [Diagnostic(role + " missing or stale body_completion judgments",
+                               "" if not isinstance(result,dict) else None)]
         contents = validate_plan(data["plan"])
         scope = result.get("scope_check", {})
         for key, source in (("request_quote", "user_request"), ("outline_quote", "source_outline")):
             quote = scope.get(key)
             if not nonempty(quote) or quote not in contents[source]:
-                errors.append(role + " body scope check needs an exact " + key)
+                errors.append(Diagnostic(role + " body scope check needs an exact " + key,'/scope_check/'+key,False))
         if scope.get("status") not in {"pass", "fail"} or not nonempty(scope.get("reason")):
-            errors.append(role + " body scope judgment is missing or unexplained")
+            errors.append(Diagnostic(role + " body scope judgment is missing or unexplained",'/scope_check/reason' if not nonempty(scope.get('reason')) else '/scope_check/status',False))
         elif scope["status"] == "fail":
-            errors.append("body completion unresolved scope: " + role)
+            errors.append(Diagnostic("body completion unresolved scope: " + role,'/scope_check/status',True))
         if data["plan"]["scope"] == "summary-only" and scope.get("request_quote") != data["plan"]["summary_only_request_quote"]:
             errors.append(role + " did not check the exact summary-only request exception")
         items = result.get("requirements", [])
         ids = unique_strings([item.get("id") for item in items], "review requirement IDs", empty=True)
         if set(ids) != set(data["evidence"]):
             errors.append(role + " must judge every body requirement exactly once")
-        for item in items:
+        for index,item in enumerate(items):
             allowed = {b["block"]: b for b in data["evidence"].get(item["id"], [])}
             if item.get("status") not in {"pass", "fail"} or not nonempty(item.get("reason")):
-                errors.append(role + " body answer judgment is missing or unexplained: " + item["id"])
+                errors.append(Diagnostic(role + " body answer judgment is missing or unexplained: " + item["id"],f'/requirements/{index}/reason' if not nonempty(item.get('reason')) else f'/requirements/{index}/status',False))
             elif item["status"] == "fail":
-                errors.append("body completion unresolved answer: " + role + " " + item["id"])
+                errors.append(Diagnostic("body completion unresolved answer: " + role + " " + item["id"],f'/requirements/{index}/status',True))
             quotes = item.get("quotes")
             if not isinstance(quotes, list) or not quotes:
-                errors.append(role + " body judgment requires quotes from mapped visible blocks")
+                errors.append(Diagnostic(role + " body judgment requires quotes from mapped visible blocks",f'/requirements/{index}/quotes',False))
             else:
-                for quote in quotes:
+                for n,quote in enumerate(quotes):
                     block = allowed.get(quote.get("block"), {})
                     if not nonempty(quote.get("quote")) or not any(quote["quote"] in p for p in block.get("parts", [])):
-                        errors.append(role + " body quote is not in the mapped answer")
+                        errors.append(Diagnostic(role + " body quote is not in the mapped answer",f'/requirements/{index}/quotes/{n}/quote' if block else f'/requirements/{index}/quotes/{n}/block',False))
             if role == "source" and (not nonempty(item.get("source_quote")) or item["source_quote"] not in contents["source_snapshot"]):
-                errors.append("source body judgment requires a source snapshot quote")
+                errors.append(Diagnostic("source body judgment requires a source snapshot quote",f'/requirements/{index}/source_quote',False))
         excluded = result.get("excluded_claims", [])
         ids = unique_strings([item.get("claim_id") for item in excluded], "review exclusion IDs", empty=True)
         if set(ids) != {item["claim_id"] for item in data["plan"]["excluded_claims"]}:
             errors.append(role + " must confirm every excluded claim")
-        for item in excluded:
+        for index,item in enumerate(excluded):
             if item.get("status") not in {"pass", "fail"} or not nonempty(item.get("reason")):
-                errors.append(role + " body exclusion judgment is missing or unexplained")
+                errors.append(Diagnostic(role + " body exclusion judgment is missing or unexplained",f'/excluded_claims/{index}/reason' if not nonempty(item.get('reason')) else f'/excluded_claims/{index}/status',False))
             elif item["status"] == "fail":
-                errors.append("body completion unresolved exclusion: " + role)
+                errors.append(Diagnostic("body completion unresolved exclusion: " + role,f'/excluded_claims/{index}/status',True))
         candidate = bundle.get("delivery_artifact") or bundle.get("body_candidate")
         if not candidate:
             errors.append("body review lacks its candidate binding")

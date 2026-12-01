@@ -1,6 +1,7 @@
 """Count context-reviewed defensive expressions; lexical hits are only candidates."""
 import argparse
 import hashlib
+from review_evidence import Diagnostic
 import json
 from pathlib import Path
 import re
@@ -110,7 +111,8 @@ def validate(record, text, profile=None, final=True):
     if not isinstance(items, list):
         return errors + ['defensive_expression items must be an array']
     ids, ranges = set(), set()
-    for entry in items:
+    for index,entry in enumerate(items):
+        p=f'/items/{index}'
         if not span_ok(entry, text):
             errors.append('defensive_expression unanchored expression'); continue
         key = (entry['start'], entry['end'])
@@ -128,27 +130,27 @@ def validate(record, text, profile=None, final=True):
             errors.append('defensive_expression deletion comparison changed')
         classification = entry.get('classification')
         if not isinstance(classification, str) or classification not in {'retain', 'excess', 'pending'}:
-            errors.append('defensive_expression invalid classification')
+            errors.append(Diagnostic('defensive_expression invalid classification',p+'/classification',False))
         if entry.get('attribution') not in ('author', 'source-quote', 'character-voice'):
-            errors.append('defensive_expression identify attribution')
+            errors.append(Diagnostic('defensive_expression identify attribution',p+'/attribution',False))
         for name in ('reason', 'reader_effect', 'protected_meaning', 'prior_context', 'direct_alternative'):
             if not meaningful(entry.get(name)):
-                errors.append('defensive_expression missing ' + name)
+                errors.append(Diagnostic('defensive_expression missing ' + name,p+'/'+name,False))
         spans = entry.get('excess_spans')
         if not isinstance(spans, list):
-            errors.append('defensive_expression excess_spans must be an array'); continue
+            errors.append(Diagnostic('defensive_expression excess_spans must be an array',p+'/excess_spans',False)); continue
         for span in spans:
             if not span_ok(span, text) or not key[0] <= span['start'] < span['end'] <= key[1]:
                 errors.append('defensive_expression excess span outside expression')
         if classification == 'excess':
             if not spans and not meaningful(entry.get('unmeasured_reason')):
-                errors.append('defensive_expression excess span or unmeasured reason required')
+                errors.append(Diagnostic('defensive_expression excess span or unmeasured reason required',p+'/unmeasured_reason',False))
             if entry.get('attribution') == 'source-quote':
                 errors.append('defensive_expression preserve source quote; review author framing instead')
         elif spans:
             errors.append('defensive_expression only confirmed excess has excess spans')
         if final and classification in ('excess', 'pending'):
-            errors.append('defensive_expression unresolved ' + classification)
+            errors.append(Diagnostic('defensive_expression unresolved ' + classification,p+'/classification',classification=='excess'))
     for hit in signals(text):
         if not any(start <= hit['start'] and hit['end'] <= end for start, end in ranges):
             errors.append('defensive_expression detected location lacks review')
